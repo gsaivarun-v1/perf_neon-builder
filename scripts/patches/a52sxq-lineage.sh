@@ -14,6 +14,10 @@ sed -i "s/printf '%s' -dirty/:/g" scripts/setlocalversion
 echo "-- Disabling IKHeaders..."
 sed -i 's/CONFIG_IKHEADERS=y/# CONFIG_IKHEADERS is not set/g' "$FINAL_DEFCONFIG"
 
+# /dev is tmpfs: without TMPFS_XATTR the kernel can't store SELinux labels on
+# device nodes, so apexd can't open /dev/loop-control.
+set_config "$FINAL_DEFCONFIG" CONFIG_TMPFS_XATTR=y
+
 # SELinux: keep /sys/fs/selinux/enforce writable so the end user can switch the
 # policy. Port of bone-machine's 0e28b10, which does not apply to this tree.
 # echo "-- Patching SELinux policy switching..."

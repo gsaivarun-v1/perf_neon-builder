@@ -191,10 +191,13 @@ unstatic() {
 unstatic "security/selinux/selinuxfs.c" "ssize_t (\*write_op\[\])"
 unstatic "security/selinux/selinuxfs.c" "ssize_t (\*const write_op\[\])"
 unstatic "security/selinux/selinuxfs.c" "const struct file_operations sel_handle_status_ops"
+unstatic "security/selinux/selinuxfs.c" "const struct file_operations sel_sidtab_hash_stats_ops"
 unstatic "security/selinux/selinuxfs.c" "DEFINE_MUTEX(sel_mutex);"
 unstatic "security/selinux/ss/status.c" "struct page \*selinux_status_page;"
 unstatic "security/selinux/ss/status.c" "DEFINE_MUTEX(selinux_status_lock);"
 unstatic "security/selinux/ss/services.c" "DEFINE_RWLOCK(policy_rwlock);"
+unstatic "security/selinux/ss/services.c" "u32 latest_granting;"
+unstatic "security/selinux/ss/services.c" "struct sidtab sidtab;"
 unstatic "security/selinux/hooks.c" "struct security_operations selinux_ops"
 unstatic "security/selinux/hooks.c" "int inode_doinit_with_dentry"
 unstatic "security/selinux/ss/services.c" "void security_dump_masked_av"
@@ -218,6 +221,29 @@ done
 # BakaSU moved the lines around ksu_selinux_superblock() in
 # selinux_hide_auto.c, so the setxattr hunk needs one line of fuzz to land.
 sed -i 's/--fuzz=0/--fuzz=1/g' "$lineage_hide_dir/selinux_hide_expand.sh"
+
+# BakaSU now resolves contexts through security_context_to_sid_live_fast()
+# instead of calling the backup-policy conversion directly in
+# my_write_context(). Teach the SELinux patcher the new guard anchor too.
+python3 - "$lineage_hide_dir/selinux_hide_expand.sh" <<'PY' || { echo "-- Fatal: could not adapt Lineage Hide SELinux patcher!"; rm -rf "$lineage_hide_dir"; exit 1; }
+import sys
+
+path = sys.argv[1]
+src = open(path).read()
+old_anchors = "CONTEXT_ANCHORS = (\n"
+new_anchors = (
+    "CONTEXT_ANCHORS = (\n"
+    '    "    length = security_context_to_sid_live_fast(buf, size, &sid);",\n'
+)
+if old_anchors not in src:
+    raise SystemExit("cannot find CONTEXT_ANCHORS in patcher")
+src = src.replace(old_anchors, new_anchors, 1)
+old_check = "        if CONTEXT_ANCHORS[0] not in context_anchors:\n"
+if old_check not in src:
+    raise SystemExit("cannot find context anchor check in patcher")
+src = src.replace(old_check, "        if not context_anchors:\n", 1)
+open(path, "w").write(src)
+PY
 
 # Device patch scripts already neutralize the dirty suffix with a bare ":",
 # and some trees use a marker format the upstream patcher does not recognize.
